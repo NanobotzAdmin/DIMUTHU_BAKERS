@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\CommonVariables;
 use App\Models\AdAgent;
+use App\Models\AdAgentBalanceHistory;
 use App\Models\AdAgentPayment;
 use App\Models\PmProductItem;
 use App\Models\StmBarcode;
@@ -822,9 +823,15 @@ class ApiGRNController extends Controller
 
             // 4. Update Agent Balance and Total Sales
             if ($agent = AdAgent::find($agentId)) {
-                // If the order was already recorded as a Credit order (agent_type 3 during approval),
-                // we only update total_sales here, skip outstanding_balance to avoid double-counting.
-                if ($orderRequest->payment_completed == 3) {
+                // If the order was already added to outstanding_balance at approval (credit agents),
+                // only update total_sales here to avoid double-counting. payment_completed can't be
+                // used for this check: it changes from 3 (Credit) to 1/2 once payments are approved.
+                $alreadyCharged = $orderRequest->payment_completed == 3
+                    || AdAgentBalanceHistory::where('order_id', $orderRequest->id)
+                        ->where('type', 'Order Approved')
+                        ->exists();
+
+                if ($alreadyCharged) {
                     $agent->adjustBalance($orderRequest->grand_total, 'total_sales', true);
                 } else {
                     $agent->adjustBalance($orderRequest->grand_total, 'outstanding_balance', true);
